@@ -1,0 +1,8 @@
+audio/
+video/
+scripts/
+token.pickle
+client_secret.json
+__pycache__/
+*.mp4
+*.mp3

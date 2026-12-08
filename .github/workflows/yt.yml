@@ -1,0 +1,77 @@
+name: yt-auto
+
+on:
+  workflow_dispatch:
+    inputs:
+      niche:
+        description: "vlog|educational|horror_story|tech (empty = auto)"
+        required: false
+        default: ""
+      privacy:
+        description: "public|unlisted|private (empty = default)"
+        required: false
+        default: ""
+  schedule:
+    - cron: '0 6 * * *'
+
+concurrency:
+  group: yt-auto
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check auto flag
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ vars.YT_AUTO }}" = "off" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ffmpeg + fonts
+        if: steps.gate.outputs.skip != 'true'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install python deps
+        if: steps.gate.outputs.skip != 'true'
+        run: pip install -r requirements.txt
+
+      - name: Run pipeline
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          YT_TOKEN_B64: ${{ secrets.YT_TOKEN_B64 }}
+          NICHE: ${{ github.event.inputs.niche || vars.YT_NICHE || 'auto' }}
+          YT_PRIVACY: ${{ github.event.inputs.privacy || vars.YT_PRIVACY || 'public' }}
+        run: bash run.sh
+
+      - name: Notify Telegram
+        if: always() && steps.gate.outputs.skip != 'true'
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          ADMIN_ID: ${{ secrets.ADMIN_ID }}
+        run: |
+          if [ -f last_url.txt ]; then
+            MSG="Uploaded: $(cat last_url.txt)"
+          else
+            MSG="Job ended without URL. Logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d "chat_id=${ADMIN_ID}" --data-urlencode "text=${MSG}" >/dev/null || true
