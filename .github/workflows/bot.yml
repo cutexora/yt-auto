@@ -26,7 +26,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install deps
-        run: pip install -r requirements-bot.txt
+        run: pip install -r requirements.txt
 
       - name: Run bot
         id: bot
@@ -37,7 +37,7 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
         run: |
           set +e
-          timeout -s INT -k 30 19200s python bot.py
+          timeout -s INT -k 30 19200s python app/bot.py
           code=$?
           echo "bot exit: $code"
           if [ "$code" = "124" ] || [ "$code" = "0" ]; then

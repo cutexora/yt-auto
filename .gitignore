@@ -3,6 +3,7 @@ video/
 scripts/
 token.pickle
 client_secret.json
+last_url.txt
 __pycache__/
 *.mp4
 *.mp3

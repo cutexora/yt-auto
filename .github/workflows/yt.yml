@@ -60,7 +60,7 @@ jobs:
           YT_TOKEN_B64: ${{ secrets.YT_TOKEN_B64 }}
           NICHE: ${{ github.event.inputs.niche || vars.YT_NICHE || 'auto' }}
           YT_PRIVACY: ${{ github.event.inputs.privacy || vars.YT_PRIVACY || 'public' }}
-        run: bash run.sh
+        run: bash app/run.sh
 
       - name: Notify Telegram
         if: always() && steps.gate.outputs.skip != 'true'
@@ -68,8 +68,8 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           ADMIN_ID: ${{ secrets.ADMIN_ID }}
         run: |
-          if [ -f last_url.txt ]; then
-            MSG="Uploaded: $(cat last_url.txt)"
+          if [ -f app/last_url.txt ]; then
+            MSG="Uploaded: $(cat app/last_url.txt)"
           else
             MSG="Job ended without URL. Logs: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           fi
