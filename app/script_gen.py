@@ -31,7 +31,7 @@ def gemini(niche, topic):
     key = os.environ.get("GEMINI_KEY", "").strip()
     if not key:
         return None
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
     prompt = (
         f"Write a 45-55 second YouTube Shorts script about '{topic}' in the niche '{niche}'. "
         "Return ONLY JSON with keys: title, hook (1 line), body (4-6 short sentences), cta (1 line), desc (with hashtags). "
