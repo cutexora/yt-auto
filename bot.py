@@ -87,6 +87,12 @@ async def ping(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("pong")
 
 
+async def id_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id if update.effective_user else 0
+    cid = update.effective_chat.id if update.effective_chat else 0
+    await update.message.reply_text(f"user_id: {uid}\nchat_id: {cid}")
+
+
 async def make(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not await guard(update, context):
         return
@@ -149,6 +155,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", start))
     app.add_handler(CommandHandler("ping", ping))
+    app.add_handler(CommandHandler("id", id_cmd))
     app.add_handler(CommandHandler("make", make))
     app.add_handler(CommandHandler("status", status))
     app.add_handler(CommandHandler("privacy", privacy))
