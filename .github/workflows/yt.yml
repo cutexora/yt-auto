@@ -60,7 +60,7 @@ jobs:
           YT_TOKEN_B64: ${{ secrets.YT_TOKEN_B64 }}
           NICHE: ${{ github.event.inputs.niche || vars.YT_NICHE || 'auto' }}
           YT_PRIVACY: ${{ github.event.inputs.privacy || vars.YT_PRIVACY || 'public' }}
-        run: bash app/run.sh
+        run: bash run.sh
 
       - name: Notify Telegram
         if: always() && steps.gate.outputs.skip != 'true'

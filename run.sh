@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-mkdir -p audio video scripts/done
 
 NICHE="${NICHE:-${1:-auto}}"
 if [ "$NICHE" = "auto" ] || [ -z "$NICHE" ]; then
@@ -9,12 +8,13 @@ if [ "$NICHE" = "auto" ] || [ -z "$NICHE" ]; then
 fi
 echo "[*] niche: $NICHE"
 
-SCRIPT=$(python script_gen.py "$NICHE")
+SCRIPT=$(python app/script_gen.py "$NICHE")
 echo "[*] script: $SCRIPT"
 
-META=$(python make_video.py "$SCRIPT" | tail -1)
+META=$(python app/make_video.py "$SCRIPT" | tail -1)
 echo "[*] meta: $META"
 
-python upload.py "$META"
-mv "$SCRIPT" scripts/done/
+python app/upload.py "$META"
+mkdir -p app/scripts/done
+mv "$SCRIPT" app/scripts/done/
 echo "[*] done"
