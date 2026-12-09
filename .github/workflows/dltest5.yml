@@ -1,0 +1,28 @@
+name: dltest5
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: pip install -U yt-dlp
+      - name: Try ejs
+        env:
+          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+        run: |
+          python -c "import os,base64,pathlib; pathlib.Path('cookies.txt').write_bytes(base64.b64decode(os.environ['YT_COOKIES_B64']))"
+          URL="https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          echo "===== ejs:github default ====="
+          yt-dlp --no-playlist --simulate --cookies cookies.txt --remote-components ejs:github --print "%(id)s OK %(format_id)s" "$URL" 2>&1 | tail -6
+          echo "===== ejs:github + missing_pot ====="
+          yt-dlp --no-playlist --simulate --cookies cookies.txt --remote-components ejs:github --extractor-args "youtube:player_client=default;formats=missing_pot" --print "%(id)s OK %(format_id)s" "$URL" 2>&1 | tail -6
+          echo "===== ejs:npm default ====="
+          yt-dlp --no-playlist --simulate --cookies cookies.txt --remote-components ejs:npm --print "%(id)s OK %(format_id)s" "$URL" 2>&1 | tail -6
