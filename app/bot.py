@@ -701,9 +701,9 @@ async def on_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await q.edit_message_reply_markup(reply_markup=None)
             except Exception:
                 pass
-            await q.message.reply_text("Comment deleted.")
+            await q.message.reply_text("Comment removed.")
         except Exception as e:
-            await q.message.reply_text(f"Delete failed: {e}")
+            await q.message.reply_text(f"Remove failed: {e}")
 
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -730,12 +730,15 @@ async def check_comments(context: ContextTypes.DEFAULT_TYPE):
         print("comment poll error:", e, flush=True)
         return
     for n in new:
+        div = "❋━━━━━━━━━━━━━━━━❊"
         text = (
-            "<b>Naya comment</b>\n"
-            f"🎬 <b>{html.escape(n['title'])[:120]}</b>\n"
-            f"👤 {html.escape(n['author'])}\n"
-            f"📝 {html.escape(n['text'])[:800]}\n"
-            f"🔗 https://youtu.be/{n['vid']}"
+            "🚫 <b>New Comment</b>\n"
+            f"{div}\n"
+            f"👤  <b>{html.escape(n['author'])}</b>\n"
+            f"📝 {html.escape(n['text'])[:800]}\n\n"
+            f"🎬 {html.escape(n['title'])[:120]}\n"
+            f"🔗 https://youtu.be/{n['vid']}\n"
+            f"{div}"
         )
         b1 = "rep:" + n["cid"]
         b2 = "del:" + n["cid"]
@@ -744,7 +747,7 @@ async def check_comments(context: ContextTypes.DEFAULT_TYPE):
             kb = InlineKeyboardMarkup(
                 [[
                     InlineKeyboardButton("💬 Reply", callback_data=b1),
-                    InlineKeyboardButton("🗑 Delete", callback_data=b2),
+                    InlineKeyboardButton("🗑 Remove", callback_data=b2),
                 ]]
             )
         else:
