@@ -302,18 +302,43 @@ def fetch_new_comments():
     return new
 
 
+def _fit_telegram(path, limit_mb=49):
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return path
+    if size <= limit_mb * 1024 * 1024:
+        return path
+    out = os.path.splitext(path)[0] + "_small.mp4"
+    cmd = [
+        "ffmpeg", "-y", "-i", path,
+        "-vf", "scale=-2:480",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+        "-c:a", "aac", "-b:a", "96k",
+        out,
+    ]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        if p.returncode == 0 and os.path.exists(out) and os.path.getsize(out) <= limit_mb * 1024 * 1024:
+            return out
+    except Exception:
+        pass
+    return path
+
+
 def download_url(url):
     d = tempfile.mkdtemp(prefix="dl_")
     try:
         tmpl = os.path.join(d, "media.%(ext)s")
         base = [
             "yt-dlp",
-            "-f", "best[ext=mp4]/best",
+            "-f", "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[ext=mp4]/b",
+            "--merge-output-format", "mp4",
             "--no-playlist",
-            "--max-filesize", "50M",
-            "--no-warnings",
             "--no-progress",
             "--socket-timeout", "20",
+            "--retries", "3",
+            "--remote-components", "ejs:github",
         ]
         b64 = os.environ.get("YT_COOKIES_B64", "").strip()
         if b64:
@@ -326,8 +351,6 @@ def download_url(url):
             [],
             ["--extractor-args", "youtube:player_client=android"],
             ["--extractor-args", "youtube:player_client=ios"],
-            ["--extractor-args", "youtube:player_client=tv"],
-            ["--extractor-args", "youtube:player_client=tv_embedded"],
         ):
             for f in os.listdir(d):
                 if f.startswith("media."):
@@ -335,12 +358,12 @@ def download_url(url):
                         os.remove(os.path.join(d, f))
                     except Exception:
                         pass
-            p = subprocess.run(base + extra + ["-o", tmpl, "--", url], capture_output=True, text=True, timeout=240)
+            p = subprocess.run(base + extra + ["-o", tmpl, "--", url], capture_output=True, text=True, timeout=420)
             if p.returncode == 0:
                 files = [os.path.join(d, f) for f in os.listdir(d) if not f.endswith(".part") and f.startswith("media.")]
                 if files:
-                    return files[0], d
-            last = (p.stderr or p.stdout or "yt-dlp failed").strip()[-400:]
+                    return _fit_telegram(files[0]), d
+            last = (p.stderr or p.stdout or "yt-dlp failed").strip()[-500:]
         raise RuntimeError(last)
     except Exception:
         shutil.rmtree(d, ignore_errors=True)
