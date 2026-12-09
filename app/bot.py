@@ -120,19 +120,21 @@ def get_var(name: str):
 
 
 def set_var(name: str, value: str):
-    r = requests.put(
+    r = requests.patch(
         f"{API}/repos/{REPO}/actions/variables/{name}",
         json={"name": name, "value": value},
         headers=H,
         timeout=30,
     )
     if r.status_code == 404:
-        requests.post(
+        r = requests.post(
             f"{API}/repos/{REPO}/actions/variables",
             json={"name": name, "value": value},
             headers=H,
             timeout=30,
         )
+    if r.status_code not in (200, 201, 204):
+        print(f"set_var {name} failed: {r.status_code} {r.text[:120]}", flush=True)
 
 
 def my_videos(maxn=10):
