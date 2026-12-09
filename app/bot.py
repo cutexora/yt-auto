@@ -21,6 +21,7 @@ from telegram.ext import (
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
@@ -251,6 +252,16 @@ def reply_comment(cid, text):
 
 def delete_comment(cid):
     yt().comments().delete(id=cid).execute()
+
+
+def remove_comment(cid):
+    y = yt()
+    try:
+        y.comments().delete(id=cid).execute()
+        return "deleted"
+    except HttpError:
+        y.comments().setModerationStatus(id=cid, moderationStatus="rejected").execute()
+        return "rejected"
 
 
 def fetch_new_comments():
@@ -696,7 +707,7 @@ async def on_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("del:"):
         cid = data[4:]
         try:
-            await asyncio.to_thread(delete_comment, cid)
+            await asyncio.to_thread(remove_comment, cid)
             try:
                 await q.edit_message_reply_markup(reply_markup=None)
             except Exception:
