@@ -1,0 +1,31 @@
+name: dltest4
+on:
+  workflow_dispatch:
+
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: pip install -U yt-dlp
+      - name: Show js options
+        run: yt-dlp --help 2>&1 | grep -iE "js|runtime|ejs|deno" | head -30 || true
+      - name: Try with deno
+        env:
+          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+        run: |
+          python -c "import os,base64,pathlib; pathlib.Path('cookies.txt').write_bytes(base64.b64decode(os.environ['YT_COOKIES_B64']))"
+          URL="https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          echo "===== default + deno ====="
+          yt-dlp --no-playlist --simulate --cookies cookies.txt --print "%(id)s OK %(format_id)s" "$URL" 2>&1 | tail -6
+          echo "===== default + missing_pot + deno ====="
+          yt-dlp --no-playlist --simulate --cookies cookies.txt --extractor-args "youtube:player_client=default;formats=missing_pot" --print "%(id)s OK %(format_id)s" "$URL" 2>&1 | tail -6
+          echo "===== tv_embedded + deno ====="
+          yt-dlp --no-playlist --simulate --cookies cookies.txt --extractor-args "youtube:player_client=tv_embedded" --print "%(id)s OK %(format_id)s" "$URL" 2>&1 | tail -6
