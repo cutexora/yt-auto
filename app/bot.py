@@ -1,10 +1,22 @@
 # language: Python, file: bot.py, target: GitHub Actions (Telegram control)
 import os
 import re
+import html
 import asyncio
+import tempfile
+import shutil
+import subprocess
+from datetime import datetime, timezone
 import requests
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram import Update, InputFile, InlineKeyboardMarkup, InlineKeyboardButton
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    CallbackQueryHandler,
+    filters,
+)
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
@@ -24,6 +36,7 @@ YT_SCOPES = [
     "https://www.googleapis.com/auth/youtube.readonly",
 ]
 _yts = {"svc": None, "creds": None}
+_chid = {"id": None}
 
 
 def yt():
@@ -96,6 +109,13 @@ def cancel_run():
         return False
     rr = requests.post(f"{API}/repos/{REPO}/actions/runs/{runs[0]['id']}/cancel", headers=H, timeout=30)
     return rr.status_code in (202, 204)
+
+
+def get_var(name: str):
+    r = requests.get(f"{API}/repos/{REPO}/actions/variables/{name}", headers=H, timeout=30)
+    if r.status_code == 200:
+        return r.json().get("value")
+    return None
 
 
 def set_var(name: str, value: str):
@@ -206,6 +226,12 @@ def delete_video(vid):
     yt().videos().delete(id=vid).execute()
 
 
+def my_channel_id():
+    if _chid["id"] is None:
+        _chid["id"] = yt().channels().list(part="id", mine=True).execute()["items"][0]["id"]
+    return _chid["id"]
+
+
 def list_comments(vid, maxn=5):
     r = yt().commentThreads().list(part="snippet", videoId=vid, maxResults=min(maxn, 20), order="time").execute()
     out = []
@@ -218,6 +244,86 @@ def list_comments(vid, maxn=5):
 
 def reply_comment(cid, text):
     yt().comments().insert(part="snippet", body={"snippet": {"parentId": cid, "textOriginal": text}}).execute()
+
+
+def delete_comment(cid):
+    yt().comments().delete(id=cid).execute()
+
+
+def fetch_new_comments():
+    y = yt()
+    cursor = get_var("YT_COMMENT_CURSOR")
+    r = y.commentThreads().list(
+        part="snippet",
+        allThreadsRelatedToChannelId=my_channel_id(),
+        maxResults=50,
+        order="time",
+        textFormat="plainText",
+    ).execute()
+    items = r.get("items", [])
+    if not cursor:
+        if items:
+            newest = items[0]["snippet"]["topLevelComment"]["snippet"].get("publishedAt", "")
+        else:
+            newest = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        set_var("YT_COMMENT_CURSOR", newest)
+        return []
+    if not items:
+        return []
+    new = []
+    for t in items:
+        top = t["snippet"]["topLevelComment"]
+        s = top["snippet"]
+        pub = s.get("publishedAt", "")
+        if pub > cursor:
+            new.append(
+                {
+                    "cid": top["id"],
+                    "vid": t["snippet"]["videoId"],
+                    "author": s.get("authorDisplayName", "?"),
+                    "text": s.get("textDisplay", ""),
+                    "pub": pub,
+                }
+            )
+    if not new:
+        return []
+    vids = list({n["vid"] for n in new})
+    titles = {}
+    try:
+        vr = y.videos().list(part="snippet", id=",".join(vids)).execute()
+        titles = {v["id"]: v["snippet"]["title"] for v in vr.get("items", [])}
+    except Exception:
+        pass
+    for n in new:
+        n["title"] = titles.get(n["vid"], n["vid"])
+    new.sort(key=lambda x: x["pub"])
+    set_var("YT_COMMENT_CURSOR", max(n["pub"] for n in new))
+    return new
+
+
+def download_url(url):
+    d = tempfile.mkdtemp(prefix="dl_")
+    tmpl = os.path.join(d, "media.%(ext)s")
+    cmd = [
+        "yt-dlp",
+        "-f", "best[ext=mp4]/best",
+        "--no-playlist",
+        "--max-filesize", "50M",
+        "--no-warnings",
+        "--no-progress",
+        "--socket-timeout", "20",
+        "-o", tmpl,
+        "--", url,
+    ]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+    if p.returncode != 0:
+        shutil.rmtree(d, ignore_errors=True)
+        raise RuntimeError((p.stderr or p.stdout or "yt-dlp failed").strip()[-400:])
+    files = [os.path.join(d, f) for f in os.listdir(d) if not f.endswith(".part")]
+    if not files:
+        shutil.rmtree(d, ignore_errors=True)
+        raise RuntimeError("no file downloaded")
+    return files[0], d
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -242,7 +348,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/desc <id|last> <new description>\n"
         "/delete <id|last> confirm\n"
         "/comments [id|last]\n"
-        "/reply <commentId> <text>\n\n"
+        "/reply <commentId> <text>\n"
+        "/downl <url> - download video (<=50MB)\n\n"
+        "Comment aane pe auto alert + Reply/Delete buttons\n\n"
         "/ping /id"
     )
 
@@ -479,6 +587,134 @@ async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("reply sent.")
 
 
+async def cancelreply(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await guard(update, context):
+        return
+    context.user_data.pop("reply_to", None)
+    await update.message.reply_text("reply cancel.")
+
+
+async def downl(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await guard(update, context):
+        return
+    if not context.args:
+        await update.message.reply_text("usage: /downl <video url>")
+        return
+    url = context.args[0]
+    msg = await update.message.reply_text("Downloading...")
+    path = None
+    d = None
+    try:
+        path, d = await asyncio.to_thread(download_url, url)
+        size = os.path.getsize(path)
+        if size > 50 * 1024 * 1024:
+            await msg.edit_text("File 50MB se bada hai — Telegram pe nahi bhej sakti.")
+            return
+        with open(path, "rb") as f:
+            await update.message.reply_video(
+                video=InputFile(f, filename=os.path.basename(path)),
+                caption="Downloaded",
+                supports_streaming=True,
+                read_timeout=180,
+                write_timeout=180,
+            )
+        try:
+            await msg.delete()
+        except Exception:
+            pass
+    except Exception as e:
+        try:
+            await msg.edit_text(f"Failed: {str(e)[:300]}")
+        except Exception:
+            pass
+    finally:
+        if d:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+async def on_cb(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if not q:
+        return
+    try:
+        await q.answer()
+    except Exception:
+        pass
+    if not is_admin(update):
+        return
+    data = q.data or ""
+    if data.startswith("rep:"):
+        cid = data[4:]
+        context.user_data["reply_to"] = cid
+        await q.message.reply_text(f"Reply likho (ya /cancelreply).\nComment id: {cid}")
+    elif data.startswith("del:"):
+        cid = data[4:]
+        try:
+            await asyncio.to_thread(delete_comment, cid)
+            try:
+                await q.edit_message_reply_markup(reply_markup=None)
+            except Exception:
+                pass
+            await q.message.reply_text("Comment deleted.")
+        except Exception as e:
+            await q.message.reply_text(f"Delete failed: {e}")
+
+
+async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update):
+        return
+    cid = context.user_data.get("reply_to")
+    if not cid:
+        return
+    text = (update.message.text or "").strip()
+    if not text:
+        return
+    try:
+        await asyncio.to_thread(reply_comment, cid, text)
+        context.user_data.pop("reply_to", None)
+        await update.message.reply_text("reply sent.")
+    except Exception as e:
+        await update.message.reply_text(f"error: {e}")
+
+
+async def check_comments(context: ContextTypes.DEFAULT_TYPE):
+    try:
+        new = await asyncio.to_thread(fetch_new_comments)
+    except Exception as e:
+        print("comment poll error:", e, flush=True)
+        return
+    for n in new:
+        text = (
+            "<b>Naya comment</b>\n"
+            f"🎬 <b>{html.escape(n['title'])[:120]}</b>\n"
+            f"👤 {html.escape(n['author'])}\n"
+            f"📝 {html.escape(n['text'])[:800]}\n"
+            f"🔗 https://youtu.be/{n['vid']}"
+        )
+        b1 = "rep:" + n["cid"]
+        b2 = "del:" + n["cid"]
+        kb = None
+        if len(b1.encode()) <= 64 and len(b2.encode()) <= 64:
+            kb = InlineKeyboardMarkup(
+                [[
+                    InlineKeyboardButton("💬 Reply", callback_data=b1),
+                    InlineKeyboardButton("🗑 Delete", callback_data=b2),
+                ]]
+            )
+        else:
+            text += f"\n\nReply: /reply {n['cid']} <text>"
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_ID,
+                text=text,
+                parse_mode="HTML",
+                reply_markup=kb,
+                disable_web_page_preview=True,
+            )
+        except Exception as e:
+            print("notify error:", e, flush=True)
+
+
 def main():
     print("BOT STARTED", flush=True)
     app = Application.builder().token(BOT_TOKEN).build()
@@ -501,6 +737,14 @@ def main():
     app.add_handler(CommandHandler("delete", delete))
     app.add_handler(CommandHandler("comments", comments))
     app.add_handler(CommandHandler("reply", reply))
+    app.add_handler(CommandHandler("cancelreply", cancelreply))
+    app.add_handler(CommandHandler("downl", downl))
+    app.add_handler(CallbackQueryHandler(on_cb))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
+    if app.job_queue:
+        app.job_queue.run_repeating(check_comments, interval=30, first=8)
+    else:
+        print("WARNING: job_queue unavailable (need python-telegram-bot[job-queue])", flush=True)
     app.run_polling(drop_pending_updates=True)
 
 
