@@ -1,0 +1,31 @@
+name: dltest
+on:
+  workflow_dispatch:
+
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install yt-dlp
+        run: pip install -U yt-dlp
+      - name: Try player clients
+        run: |
+          URL="https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          for C in default android ios tv web_safari android_vr mweb tv_embedded web_embedded web_music; do
+            echo "===== client=$C ====="
+            yt-dlp --no-warnings --no-playlist --simulate \
+              --print "%(id)s | %(title).40s | %(ext)s" \
+              --extractor-args "youtube:player_client=$C" "$URL" 2>&1 | tail -4
+          done
+      - name: Try default with bypass
+        run: |
+          URL="https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          echo "===== default (no extractor-args) ====="
+          yt-dlp --no-warnings --no-playlist --simulate --print "%(id)s | %(title).40s" "$URL" 2>&1 | tail -4
+          echo "===== default,-web ====="
+          yt-dlp --no-warnings --no-playlist --simulate --print "%(id)s | %(title).40s" --extractor-args "youtube:player_client=default,-web" "$URL" 2>&1 | tail -4
