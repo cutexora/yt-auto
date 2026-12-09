@@ -2,6 +2,7 @@
 import os
 import re
 import html
+import base64
 import asyncio
 import tempfile
 import shutil
@@ -303,27 +304,47 @@ def fetch_new_comments():
 
 def download_url(url):
     d = tempfile.mkdtemp(prefix="dl_")
-    tmpl = os.path.join(d, "media.%(ext)s")
-    cmd = [
-        "yt-dlp",
-        "-f", "best[ext=mp4]/best",
-        "--no-playlist",
-        "--max-filesize", "50M",
-        "--no-warnings",
-        "--no-progress",
-        "--socket-timeout", "20",
-        "-o", tmpl,
-        "--", url,
-    ]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
-    if p.returncode != 0:
+    try:
+        tmpl = os.path.join(d, "media.%(ext)s")
+        base = [
+            "yt-dlp",
+            "-f", "best[ext=mp4]/best",
+            "--no-playlist",
+            "--max-filesize", "50M",
+            "--no-warnings",
+            "--no-progress",
+            "--socket-timeout", "20",
+        ]
+        b64 = os.environ.get("YT_COOKIES_B64", "").strip()
+        if b64:
+            ck = os.path.join(d, "cookies.txt")
+            with open(ck, "wb") as f:
+                f.write(base64.b64decode(b64))
+            base += ["--cookies", ck]
+        last = "download failed"
+        for extra in (
+            [],
+            ["--extractor-args", "youtube:player_client=android"],
+            ["--extractor-args", "youtube:player_client=ios"],
+            ["--extractor-args", "youtube:player_client=tv"],
+            ["--extractor-args", "youtube:player_client=tv_embedded"],
+        ):
+            for f in os.listdir(d):
+                if f.startswith("media."):
+                    try:
+                        os.remove(os.path.join(d, f))
+                    except Exception:
+                        pass
+            p = subprocess.run(base + extra + ["-o", tmpl, "--", url], capture_output=True, text=True, timeout=240)
+            if p.returncode == 0:
+                files = [os.path.join(d, f) for f in os.listdir(d) if not f.endswith(".part") and f.startswith("media.")]
+                if files:
+                    return files[0], d
+            last = (p.stderr or p.stdout or "yt-dlp failed").strip()[-400:]
+        raise RuntimeError(last)
+    except Exception:
         shutil.rmtree(d, ignore_errors=True)
-        raise RuntimeError((p.stderr or p.stdout or "yt-dlp failed").strip()[-400:])
-    files = [os.path.join(d, f) for f in os.listdir(d) if not f.endswith(".part")]
-    if not files:
-        shutil.rmtree(d, ignore_errors=True)
-        raise RuntimeError("no file downloaded")
-    return files[0], d
+        raise
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
