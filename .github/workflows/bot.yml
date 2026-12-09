@@ -37,10 +37,10 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
         run: |
           set +e
-          timeout -s INT -k 30 19200s python app/bot.py
+          timeout -s INT -k 30 19200s python -u app/bot.py
           code=$?
           echo "bot exit: $code"
-          if [ "$code" = "124" ] || [ "$code" = "0" ]; then
+          if [ "$code" = "124" ] || [ "$code" = "0" ] || [ "$code" = "137" ]; then
             echo "redispatch=true" >> "$GITHUB_OUTPUT"
           else
             echo "redispatch=false" >> "$GITHUB_OUTPUT"

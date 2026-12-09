@@ -151,6 +151,7 @@ async def auto(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
+    print("BOT STARTED", flush=True)
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", start))
